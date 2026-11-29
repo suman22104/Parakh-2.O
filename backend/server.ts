@@ -2,6 +2,7 @@ import 'dotenv/config';
 import express from 'express';
 import { spawn } from 'node:child_process';
 import http from 'node:http';
+import https from 'node:https';
 import os from 'node:os';
 import path from 'node:path';
 import { loadServerConfig } from './src/config/env';
@@ -36,10 +37,33 @@ function tryOpenBrowser(url: string) {
   }
 }
 
+async function createDevHttpsCert(networkIp: string | null) {
+  const { default: selfsigned } = await import('selfsigned');
+  const altNames: Array<{ type: 1 | 2 | 6 | 7; value?: string; ip?: string }> = [
+    { type: 2, value: 'localhost' },
+    { type: 7, ip: '127.0.0.1' },
+  ];
+  if (networkIp) {
+    altNames.push({ type: 7, ip: networkIp });
+  }
+  const pems = await selfsigned.generate(
+    [{ name: 'commonName', value: 'localhost' }],
+    {
+      keySize: 2048,
+      extensions: [{ name: 'subjectAltName', altNames }],
+    }
+  );
+  return { key: pems.private, cert: pems.cert };
+}
+
 async function startServer() {
   const config = loadServerConfig();
   const app = express();
-  const httpServer = http.createServer(app);
+  const networkIp = getNetworkIp();
+  const useHttps = config.nodeEnv !== 'production';
+  const httpServer = useHttps
+    ? https.createServer(await createDevHttpsCert(networkIp), app)
+    : http.createServer(app);
 
   applySecurityMiddleware(app, config);
 
@@ -91,13 +115,13 @@ async function startServer() {
   });
 
   httpServer.listen(config.port, '0.0.0.0', () => {
-    const localUrl = `http://localhost:${config.port}`;
-    const networkIp = getNetworkIp();
+    const protocol = useHttps ? 'https' : 'http';
+    const localUrl = `${protocol}://localhost:${config.port}`;
     console.log('');
     console.log('  Parakh server ready');
     console.log(`  ➜  Local:   ${localUrl}`);
     if (networkIp) {
-      console.log(`  ➜  Network: http://${networkIp}:${config.port}`);
+      console.log(`  ➜  Network: ${protocol}://${networkIp}:${config.port}`);
     }
     if (config.localEmulatorMode) {
       console.log('  ➜  Mode:    Local Auth/Firestore/Storage Emulator');

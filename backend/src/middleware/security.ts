@@ -80,6 +80,7 @@ export function applySecurityMiddleware(
 
   app.use(
     helmet({
+      crossOriginOpenerPolicy: { policy: 'same-origin-allow-popups' },
       contentSecurityPolicy: isProd
         ? {
             directives: {

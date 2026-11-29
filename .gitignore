@@ -6,5 +6,9 @@ dev-dist/
 coverage/
 .DS_Store
 *.log
+# Firebase Admin SDK service account keys
+*-firebase-adminsdk-*.json
 .env*
-!.env.example
+!# Firebase Admin SDK service account keys
+*-firebase-adminsdk-*.json
+.env.example
