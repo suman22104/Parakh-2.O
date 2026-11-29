@@ -1,0 +1,51 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    // Global default-deny safety net
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() &&
+        request.auth.token.firebase.sign_in_provider != 'anonymous' &&
+        request.auth.token.email_verified == true;
+    }
+
+    function isReviewer() {
+      return isVerified() &&
+        'role' in request.auth.token &&
+        request.auth.token.role in ['reviewer', 'admin'];
+    }
+
+    function isAllowedEvidenceImage() {
+      return request.resource != null &&
+        request.resource.size <= 5 * 1024 * 1024 &&
+        request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'];
+    }
+
+    function hasConsentedReviewCase(caseId) {
+      return firestore.exists(/databases/(default)/documents/reviewCases/$(caseId)) &&
+        firestore.get(/databases/(default)/documents/reviewCases/$(caseId)).data.consentHumanReview == true;
+    }
+
+    // Consented evidence screenshots under evidence/{uid}/{caseId}.webp (or .png / .jpg)
+    match /evidence/{uid}/{fileName} {
+      allow create, update: if isSignedIn() &&
+        request.auth.uid == uid &&
+        fileName.matches('^[a-zA-Z0-9_\\-]+\\.(webp|png|jpg|jpeg)$') &&
+        isAllowedEvidenceImage();
+
+      allow read: if isSignedIn() && (
+        request.auth.uid == uid ||
+        (isReviewer() && hasConsentedReviewCase(fileName.split('\\.')[0]))
+      );
+
+      allow delete: if isSignedIn() && request.auth.uid == uid;
+    }
+  }
+}
